@@ -27,6 +27,7 @@ import java.security.spec.InvalidKeySpecException;
 import java.util.Base64;
 import java.util.Base64.Encoder;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 
@@ -51,6 +52,7 @@ import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 
 import ch.migros.quantumproto.util.CertificateUtils;
+import ch.migros.quantumproto.util.CryptoConfigPolicy;
 import ch.migros.quantumproto.util.JWTUtils;
 import ch.migros.quantumproto.util.KeyGenUtils;
 import ch.migros.quantumproto.util.SignatureUtils;
@@ -66,6 +68,7 @@ public class JWTCreatorApp {
     private static Map<String, KeyPair> keyPairs = new HashMap<>(2);
     private static String TLS_SIG_ALG;
     private static String APP_JSON_ID;
+    private static Properties config;
 
     private static final String CONFIG_FILE_PATH = "/crypto_config.ini";
 
@@ -86,6 +89,22 @@ public class JWTCreatorApp {
 
         APP_JSON_ID = defaultProps.getProperty("APP_JSON_ID");
         assert (APP_JSON_ID != null);
+
+        config = defaultProps;
+    }
+
+    /**
+     * @throws IllegalStateException         if a setting is missing or
+     *                                       classical-only without the override
+     * @throws UnsupportedOperationException if a setting names an unknown
+     *                                       algorithm
+     */
+    static void checkCryptoConfig(Properties config) {
+        String appJsonId = config.getProperty("APP_JSON_ID");
+        Map<String, String> sigAlgs = new LinkedHashMap<>();
+        sigAlgs.put("TLS_SIG_ALG", config.getProperty("TLS_SIG_ALG"));
+        sigAlgs.put("APP_JSON_ID", appJsonId == null ? null : JWTUtils.algToSigAlgName(appJsonId.trim()));
+        CryptoConfigPolicy.enforce(sigAlgs, config);
     }
 
     public static void main(String[] args) {
@@ -93,6 +112,13 @@ public class JWTCreatorApp {
 
         Security.addProvider(new BouncyCastleProvider());
         Security.addProvider(new BouncyCastleJsseProvider());
+
+        try {
+            checkCryptoConfig(config);
+        } catch (RuntimeException e) {
+            System.out.println("Refusing to start: " + e.getMessage());
+            return;
+        }
 
         // Download root certificate form CA
         try {

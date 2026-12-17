@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 
@@ -37,6 +38,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import ch.migros.quantumproto.hybrid.HybridCertificateBuilder;
 import ch.migros.quantumproto.util.CertificateUtils;
+import ch.migros.quantumproto.util.CryptoConfigPolicy;
 import ch.migros.quantumproto.util.KeyGenUtils;
 
 /**
@@ -50,6 +52,7 @@ public class CertAuthApp {
 
     private static String TLS_SIG_ALG;
     private static String APP_SIG_ALG;
+    private static Properties config;
 
     private static final String CONFIG_FILE_PATH = "/crypto_config.ini";
 
@@ -70,12 +73,34 @@ public class CertAuthApp {
         assert (TLS_SIG_ALG != null);
         APP_SIG_ALG = configProps.getProperty("APP_SIG_ALG");
         assert (APP_SIG_ALG != null);
+
+        config = configProps;
+    }
+
+    /**
+     * @throws IllegalStateException         if a setting is missing or
+     *                                       classical-only without the override
+     * @throws UnsupportedOperationException if a setting names an unknown
+     *                                       algorithm
+     */
+    static void checkCryptoConfig(Properties config) {
+        Map<String, String> sigAlgs = new LinkedHashMap<>();
+        sigAlgs.put("TLS_SIG_ALG", config.getProperty("TLS_SIG_ALG"));
+        sigAlgs.put("APP_SIG_ALG", config.getProperty("APP_SIG_ALG"));
+        CryptoConfigPolicy.enforce(sigAlgs, config);
     }
 
     public static void main(String[] args) throws InterruptedException {
         System.out.println("I am a CA!");
 
         Security.addProvider(new BouncyCastleProvider());
+
+        try {
+            checkCryptoConfig(config);
+        } catch (RuntimeException e) {
+            System.out.println("Refusing to start: " + e.getMessage());
+            return;
+        }
 
         // Create new root certificates
         try {
