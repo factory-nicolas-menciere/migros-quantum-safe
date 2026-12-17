@@ -8,6 +8,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -140,9 +141,17 @@ class InterfaceHandler implements HttpHandler {
  */
 class InteractionHandler implements HttpHandler {
     private X509CertificateHolder certRoot;
+    private final URL creatorUrl;
+    private final URL verifierUrl;
 
-    public InteractionHandler(X509CertificateHolder certRoot) {
+    public InteractionHandler(X509CertificateHolder certRoot) throws MalformedURLException {
+        this(certRoot, new URL("https://jwt-creator/jwt-create/"), new URL("http://10.2.0.6/jwt-verify/"));
+    }
+
+    InteractionHandler(X509CertificateHolder certRoot, URL creatorUrl, URL verifierUrl) {
         this.certRoot = certRoot;
+        this.creatorUrl = creatorUrl;
+        this.verifierUrl = verifierUrl;
     }
 
     public void handle(HttpExchange t) throws IOException {
@@ -179,7 +188,7 @@ class InteractionHandler implements HttpHandler {
             sslContext.init(null, tmf.getTrustManagers(), new SecureRandom());
 
             // Connect to JWT Creator: HTTPS
-            URL url = new URL("https://jwt-creator/jwt-create/");
+            URL url = creatorUrl;
             HttpsURLConnection connectionTLS = (HttpsURLConnection) url.openConnection();
 
             if (connectionTLS == null)
@@ -212,7 +221,7 @@ class InteractionHandler implements HttpHandler {
             System.out.println("This is the response I got: " + new String(jwtCertBytes));
 
             // Connect to JWT Verifier
-            url = new URL("http://10.2.0.6/jwt-verify/");
+            url = verifierUrl;
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
 
             if (connection == null)
