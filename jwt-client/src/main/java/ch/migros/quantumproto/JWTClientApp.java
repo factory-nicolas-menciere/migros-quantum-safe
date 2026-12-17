@@ -8,12 +8,14 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.security.Security;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 
@@ -23,6 +25,8 @@ import javax.net.ssl.TrustManagerFactory;
 
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.jsse.provider.BouncyCastleJsseProvider;
+
+import ch.migros.quantumproto.util.CertificateUtils;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -140,9 +144,40 @@ class InterfaceHandler implements HttpHandler {
  */
 class InteractionHandler implements HttpHandler {
     private X509CertificateHolder certRoot;
+    private final URL creatorUrl;
+    private final URL verifierUrl;
 
-    public InteractionHandler(X509CertificateHolder certRoot) {
+    public InteractionHandler(X509CertificateHolder certRoot) throws MalformedURLException {
+        this(certRoot, new URL("https://jwt-creator/jwt-create/"), new URL("http://10.2.0.6/jwt-verify/"));
+    }
+
+    InteractionHandler(X509CertificateHolder certRoot, URL creatorUrl, URL verifierUrl) {
         this.certRoot = certRoot;
+        this.creatorUrl = creatorUrl;
+        this.verifierUrl = verifierUrl;
+    }
+
+    /**
+     * The TLS trust manager only checks the certificate's regular (RSA)
+     * signature. When the TLS root carries an alternative public key, the
+     * server certificate must also carry a valid alternative signature from it,
+     * otherwise breaking RSA alone would be enough to impersonate jwt-creator.
+     *
+     * @throws IllegalStateException if the server certificate fails the check
+     */
+    static void verifyServerCertificate(Certificate[] serverChain, X509CertificateHolder root) {
+        if (!CertificateUtils.isHybridCert(root))
+            System.out.println("Warning: TLS root has no alternative key, only its classical signature is checked");
+
+        boolean valid;
+        try {
+            X509CertificateHolder leaf = new X509CertificateHolder(serverChain[0].getEncoded());
+            valid = CertificateUtils.checkCert(leaf, root);
+        } catch (Exception e) {
+            throw new IllegalStateException("jwt-creator certificate failed the hybrid signature check: " + e, e);
+        }
+        if (!valid)
+            throw new IllegalStateException("jwt-creator certificate failed the hybrid signature check");
     }
 
     public void handle(HttpExchange t) throws IOException {
@@ -179,7 +214,7 @@ class InteractionHandler implements HttpHandler {
             sslContext.init(null, tmf.getTrustManagers(), new SecureRandom());
 
             // Connect to JWT Creator: HTTPS
-            URL url = new URL("https://jwt-creator/jwt-create/");
+            URL url = creatorUrl;
             HttpsURLConnection connectionTLS = (HttpsURLConnection) url.openConnection();
 
             if (connectionTLS == null)
@@ -190,6 +225,14 @@ class InteractionHandler implements HttpHandler {
             connectionTLS.setRequestMethod("POST");
             connectionTLS.setDoOutput(true);
             System.out.println("About to connect to jwt-creator");
+
+            connectionTLS.connect();
+            try {
+                verifyServerCertificate(connectionTLS.getServerCertificates(), certRoot);
+            } catch (Exception e) {
+                connectionTLS.disconnect();
+                throw e;
+            }
 
             OutputStream os = connectionTLS.getOutputStream();
             byte[] msgBytes = message.getBytes();
@@ -212,7 +255,7 @@ class InteractionHandler implements HttpHandler {
             System.out.println("This is the response I got: " + new String(jwtCertBytes));
 
             // Connect to JWT Verifier
-            url = new URL("http://10.2.0.6/jwt-verify/");
+            url = verifierUrl;
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
 
             if (connection == null)
