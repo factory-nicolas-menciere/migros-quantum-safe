@@ -73,6 +73,18 @@ class JWTVerifierHybridEnforcementTest {
 
     @BeforeAll
     static void setUp() throws Exception {
+        ensureFixture();
+
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/jwt-verify/", new VerifyHandler(caCert));
+        server.start();
+        endpoint = new URL("http://127.0.0.1:" + server.getAddress().getPort() + "/jwt-verify/");
+    }
+
+    /** Builds the CA and leaf certificates once per JVM. */
+    static synchronized void ensureFixture() throws Exception {
+        if (caCert != null)
+            return;
         Security.addProvider(new BouncyCastleProvider());
 
         appSigAlg = loadConfig("../cert-auth/crypto_config.ini").getProperty("APP_SIG_ALG").trim();
@@ -91,11 +103,18 @@ class JWTVerifierHybridEnforcementTest {
         rsaCert = issue("SHA256WITHRSA", rsaKeys);
         pqKeys = KeyGenUtils.generateKeyPair("DILITHIUM5");
         pqCert = issue("DILITHIUM5", pqKeys);
+    }
 
-        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        server.createContext("/jwt-verify/", new VerifyHandler(caCert));
-        server.start();
-        endpoint = new URL("http://127.0.0.1:" + server.getAddress().getPort() + "/jwt-verify/");
+    static X509CertificateHolder caCert() {
+        return caCert;
+    }
+
+    static X509CertificateHolder compositeCert() {
+        return compositeCert;
+    }
+
+    static String shippedToken() throws Exception {
+        return token(appJsonId, compositeSigAlg, compositeKeys.getPrivate());
     }
 
     @AfterAll
@@ -237,11 +256,15 @@ class JWTVerifierHybridEnforcementTest {
     }
 
     static Result post(String jwt, X509CertificateHolder cert) throws Exception {
+        return post(endpoint, jwt, cert);
+    }
+
+    static Result post(URL url, String jwt, X509CertificateHolder cert) throws Exception {
         JSONObject req = new JSONObject();
         req.put("jwt", jwt);
         req.put("cert", Base64.getUrlEncoder().withoutPadding().encodeToString(cert.getEncoded()));
 
-        HttpURLConnection c = (HttpURLConnection) endpoint.openConnection();
+        HttpURLConnection c = (HttpURLConnection) url.openConnection();
         c.setConnectTimeout(5000);
         // The unchanged handler sends no response when a signature check throws
         c.setReadTimeout(4000);

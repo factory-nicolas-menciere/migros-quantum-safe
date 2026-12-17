@@ -35,3 +35,10 @@ Our crypto-agility library handled the complexity centrally to ease the burden f
 Library.signCert(certificate, "SHA256WITHRSA", keyPair); // classical
 Library.signCert(certificate, "SHA256WITHRSA>>>DILITHIUM5", keyPair); // hybrid nested
 ```
+
+### Verification policy
+
+JWT-Verifier only accepts the hybrid algorithms it is configured for, and requires every component of the composite signature:
+
+* The `alg` header must be one of the values in the `JWT_ALLOWED_ALGS` environment variable (comma-separated JOSE names). The default is `RS256||DILI5`, which is what JWT-Creator issues. Every value must be composite (`||`); the verifier refuses to start otherwise.
+* The client certificate must carry a composite public key, and the signature must contain one non-empty component per algorithm and per key. A token whose signature is missing its classical or its quantum-safe part is rejected with HTTP 400, as is a token for any other algorithm (for example `RS256` on an RSA-only certificate).
