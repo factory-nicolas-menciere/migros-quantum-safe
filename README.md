@@ -112,6 +112,12 @@ jwt-client    | I am ready to interact with the system at jwt-client:80/interact
 
 * You can then interact with them by visiting <http://localhost:8080/interact/>
 
+### Algorithm settings
+
+Cert-Auth and JWT Creator read their signature algorithms from their `crypto_config.ini`. At start-up they print the configured algorithms and refuse to start if a setting has no quantum-safe component, for example `SHA256WITHRSA`, `SHA256WITHRSA||SHA256withECDSA` or `APP_JSON_ID = RS256`.
+
+To run a classical-only configuration on purpose (for example to compare against the classical baseline), add `ALLOW_CLASSICAL_ONLY = true` to that service's `crypto_config.ini`. The service then starts and logs a warning.
+
 ## Support
 
 Please contact [marc.himmelberger@mgb.ch](mailto:marc.himmelberger@mgb.ch) for issues relating to this repository. You are also welcome to open Issues and Pull Requests directly.  
