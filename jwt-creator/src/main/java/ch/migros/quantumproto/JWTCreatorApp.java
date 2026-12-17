@@ -17,6 +17,7 @@ import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.NoSuchProviderException;
+import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.Security;
 import java.security.UnrecoverableKeyException;
@@ -216,6 +217,25 @@ public class JWTCreatorApp {
             CertificateException, KeyStoreException, InvalidKeySpecException, UnrecoverableKeyException {
         HttpsServer server = HttpsServer.create(new InetSocketAddress(443), 0);
 
+        SSLContext sslContext = createServerSslContext(certsSelf.get("tls"), keyPairs.get("tls").getPrivate(),
+                certTlsRoot);
+        server.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+
+        server.createContext("/jwt-create/", new CreateHandler(keyPairs.get("app"), certsSelf.get("app"), APP_JSON_ID));
+        server.setExecutor(null); // creates a default executor
+        server.start();
+    }
+
+    /**
+     * TLS server settings for the jwt-creator listener.
+     *
+     * @param leaf the server certificate
+     * @param key  the server certificate's private key
+     * @param root the CA certificate completing the chain
+     */
+    static SSLContext createServerSslContext(X509CertificateHolder leaf, PrivateKey key, X509CertificateHolder root)
+            throws NoSuchAlgorithmException, NoSuchProviderException, IOException, KeyManagementException,
+            CertificateException, KeyStoreException, UnrecoverableKeyException {
         SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
 
         // initialise the keystore
@@ -225,9 +245,9 @@ public class JWTCreatorApp {
         // Create Certificate Chain in proper format
         final CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
         X509Certificate certLeaf = (X509Certificate) certFactory
-                .generateCertificate(new ByteArrayInputStream(certsSelf.get("tls").getEncoded()));
+                .generateCertificate(new ByteArrayInputStream(leaf.getEncoded()));
         X509Certificate certCA = (X509Certificate) certFactory
-                .generateCertificate(new ByteArrayInputStream(certTlsRoot.getEncoded()));
+                .generateCertificate(new ByteArrayInputStream(root.getEncoded()));
         final X509Certificate[] certChain = new X509Certificate[] { certLeaf, certCA };
 
         // Import private key, create a random password for the required protection of
@@ -238,7 +258,7 @@ public class JWTCreatorApp {
         for (int i = 0; i < 20; i++) {
             password += alphabet.charAt(rand.nextInt(alphabet.length()));
         }
-        ks.setKeyEntry("self-key", keyPairs.get("tls").getPrivate(), password.toCharArray(), certChain);
+        ks.setKeyEntry("self-key", key, password.toCharArray(), certChain);
 
         // setup the key manager factory
         KeyManagerFactory kmf = KeyManagerFactory.getInstance("PKIX", BouncyCastleJsseProvider.PROVIDER_NAME);
@@ -249,11 +269,7 @@ public class JWTCreatorApp {
         tmf.init(ks);
 
         sslContext.init(kmf.getKeyManagers(), tmf.getTrustManagers(), new SecureRandom());
-        server.setHttpsConfigurator(new HttpsConfigurator(sslContext));
-
-        server.createContext("/jwt-create/", new CreateHandler(keyPairs.get("app"), certsSelf.get("app"), APP_JSON_ID));
-        server.setExecutor(null); // creates a default executor
-        server.start();
+        return sslContext;
     }
 }
 

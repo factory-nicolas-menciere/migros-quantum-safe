@@ -11,6 +11,7 @@ import java.net.InetSocketAddress;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.security.Security;
@@ -19,6 +20,7 @@ import java.security.cert.X509Certificate;
 
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManagerFactory;
 
 import org.bouncycastle.cert.X509CertificateHolder;
@@ -145,6 +147,29 @@ class InteractionHandler implements HttpHandler {
         this.certRoot = certRoot;
     }
 
+    /**
+     * TLS client settings for the connection to jwt-creator, trusting only the
+     * given root certificate.
+     */
+    static SSLSocketFactory tlsSocketFactory(X509CertificateHolder certRoot)
+            throws GeneralSecurityException, IOException {
+        // Set up truststore with CA
+        KeyStore ks = KeyStore.getInstance("JKS");
+        ks.load(null);
+
+        final CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
+        X509Certificate certCA = (X509Certificate) certFactory
+                .generateCertificate(new ByteArrayInputStream(certRoot.getEncoded()));
+        ks.setCertificateEntry("ca-root", certCA);
+
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance("PKIX", BouncyCastleJsseProvider.PROVIDER_NAME);
+        tmf.init(ks);
+
+        SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
+        sslContext.init(null, tmf.getTrustManagers(), new SecureRandom());
+        return sslContext.getSocketFactory();
+    }
+
     public void handle(HttpExchange t) throws IOException {
         // expect POST requests
         if (!t.getRequestMethod().equals("POST")) {
@@ -163,21 +188,6 @@ class InteractionHandler implements HttpHandler {
 
             System.out.println("Received interaction request with message: " + message);
 
-            // Set up truststore with CA
-            KeyStore ks = KeyStore.getInstance("JKS");
-            ks.load(null);
-
-            final CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
-            X509Certificate certCA = (X509Certificate) certFactory
-                    .generateCertificate(new ByteArrayInputStream(certRoot.getEncoded()));
-            ks.setCertificateEntry("ca-root", certCA);
-
-            TrustManagerFactory tmf = TrustManagerFactory.getInstance("PKIX", BouncyCastleJsseProvider.PROVIDER_NAME);
-            tmf.init(ks);
-
-            SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
-            sslContext.init(null, tmf.getTrustManagers(), new SecureRandom());
-
             // Connect to JWT Creator: HTTPS
             URL url = new URL("https://jwt-creator/jwt-create/");
             HttpsURLConnection connectionTLS = (HttpsURLConnection) url.openConnection();
@@ -185,7 +195,7 @@ class InteractionHandler implements HttpHandler {
             if (connectionTLS == null)
                 throw new IllegalStateException("Could not establish connection to jwt-creator");
 
-            connectionTLS.setSSLSocketFactory(sslContext.getSocketFactory());
+            connectionTLS.setSSLSocketFactory(tlsSocketFactory(certRoot));
 
             connectionTLS.setRequestMethod("POST");
             connectionTLS.setDoOutput(true);
