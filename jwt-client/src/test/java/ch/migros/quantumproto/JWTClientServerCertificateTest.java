@@ -137,6 +137,21 @@ class JWTClientServerCertificateTest {
     }
 
     @Test
+    void classicalOnlyTlsRootKeepsWorking() throws Exception {
+        // A deployment that sets cert-auth's TLS_SIG_ALG to a classical value has no
+        // alternative signature to check; the handshake check alone applies.
+        KeyPair rootKeys = KeyGenUtils.generateKeyPair("SHA256WITHRSA");
+        X509CertificateHolder root = selfSigned("SHA256WITHRSA", rootKeys);
+        KeyPair leafKeys = KeyGenUtils.generateKeyPair("SHA256WITHRSA");
+        X509CertificateHolder leaf = CertificateUtils.signCert(leafBuilder(leafKeys, "SHA256WITHRSA"),
+                "SHA256WITHRSA", rootKeys);
+
+        Outcome o = interact(leaf, leafKeys.getPrivate(), root, root);
+        assertEquals(200, o.status(), o.body());
+        assertEquals(List.of("hello"), o.received());
+    }
+
+    @Test
     void certificateFromAnotherCaIsRefused() throws Exception {
         KeyPair otherCa = KeyGenUtils.generateKeyPair(tlsCaAlg);
         KeyPair leafKeys = KeyGenUtils.generateKeyPair(creatorTlsAlg);
@@ -187,7 +202,11 @@ class JWTClientServerCertificateTest {
 
     /** CSR from jwt-creator, certificate template from cert-auth's SignHandler. */
     static X509v3CertificateBuilder leafBuilder(KeyPair leafKeys) throws Exception {
-        PKCS10CertificationRequest csr = CertificateUtils.createCertificationRequest(creatorTlsAlg, leafKeys,
+        return leafBuilder(leafKeys, creatorTlsAlg);
+    }
+
+    static X509v3CertificateBuilder leafBuilder(KeyPair leafKeys, String leafAlg) throws Exception {
+        PKCS10CertificationRequest csr = CertificateUtils.createCertificationRequest(leafAlg, leafKeys,
                 new X500Name("CN=localhost"), null);
         X509v3CertificateBuilder builder = new X509v3CertificateBuilder(new X500Name("CN=cert-auth"),
                 BigInteger.valueOf(++serial), notBefore(), notAfter(), csr.getSubject(),
@@ -224,6 +243,11 @@ class JWTClientServerCertificateTest {
 
     static Outcome interact(X509CertificateHolder leaf, PrivateKey leafKey, X509CertificateHolder servedRoot)
             throws Exception {
+        return interact(leaf, leafKey, servedRoot, caCert);
+    }
+
+    static Outcome interact(X509CertificateHolder leaf, PrivateKey leafKey, X509CertificateHolder servedRoot,
+            X509CertificateHolder clientRoot) throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         HttpsServer creator = HttpsServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         creator.setHttpsConfigurator(new HttpsConfigurator(creatorSslContext(leaf, leafKey, servedRoot)));
@@ -239,7 +263,7 @@ class JWTClientServerCertificateTest {
         creator.start();
 
         HttpServer client = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        client.createContext("/run-interaction/", new InteractionHandler(caCert,
+        client.createContext("/run-interaction/", new InteractionHandler(clientRoot,
                 new URL("https://localhost:" + creator.getAddress().getPort() + "/jwt-create/"), verifierUrl));
         client.start();
         try {
