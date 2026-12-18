@@ -236,7 +236,7 @@ public class JWTCreatorApp {
     static SSLContext createServerSslContext(X509CertificateHolder leaf, PrivateKey key, X509CertificateHolder root)
             throws NoSuchAlgorithmException, NoSuchProviderException, IOException, KeyManagementException,
             CertificateException, KeyStoreException, UnrecoverableKeyException {
-        SSLContext sslContext = SSLContext.getInstance("TLSv1.2");
+        SSLContext sslContext = SSLContext.getInstance("TLS");
 
         // initialise the keystore
         KeyStore ks = KeyStore.getInstance("JKS");

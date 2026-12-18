@@ -1,5 +1,5 @@
 # Results: TLS
-**Not completed, only prepared & currently classical**
+**Key exchange is hybrid on Java 27 or later; certificate verification is classical**
 
 To secure the TLS connection between jwt-client and jwt-creator several things have to happen:
 
@@ -23,3 +23,13 @@ However, we have changed our TLS connections so that they are explicitly based o
 In later steps, we were able to generate hybrid certificates with our library. These are currently only recognized by our stack as classic certificates and are used accordingly. This demonstrates the potential for backwards-compatibility.
 
 In the future, we could update the TLS stack without further changes to the certificates to establish quantum-safe TLS connections.
+
+## Hybrid key exchange
+
+jwt-client and jwt-creator now create their TLS contexts with `SSLContext.getInstance("TLS")` instead of `"TLSv1.2"`, using the JDK's own TLS provider. Their containers run Java 27, which enables TLS 1.3 and offers the hybrid group X25519MLKEM768 (X25519 combined with ML-KEM-768, FIPS 203) first by default ([JEP 527](https://openjdk.org/jeps/527)). The two services therefore negotiate TLS 1.3 with X25519MLKEM768.
+
+Classical groups stay enabled, so older peers keep working: a TLS 1.2 client or server, or a TLS 1.3 peer offering only classical groups, connects with x25519. On earlier Java releases, such as Java 17, the same code negotiates TLS 1.3 with a classical group.
+
+Bouncy Castle (1.74) is still used for certificates and signatures. Its TLS provider is not used for these connections, because no Bouncy Castle release offers X25519MLKEM768 while still supporting the pre-standard Dilithium5 signatures this prototype uses.
+
+`jwt-client/src/test/java/ch/migros/quantumproto/HybridTlsKeyExchangeTest.java` checks the negotiated protocol and group from the handshake bytes, for the two services and for older and classical-only peers.

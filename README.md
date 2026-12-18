@@ -39,7 +39,8 @@ Upon an interaction request by the user, the client contacts in turn: JWT Creato
 We employed the following software in one or more parts of this prototype:
 | Component                                                                                     | Version               | Found in                                  |
 | --------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------- |
-| Java 17                                                                                       | openjdk 17.0.2        | JWT Creator, JWT Verifier, JWT Client, CA |
+| Java 17                                                                                       | openjdk 17.0.2        | JWT Verifier, CA                          |
+| Java 27                                                                                       | Eclipse Temurin 27    | JWT Creator, JWT Client                   |
 | Bouncy Castle:<br>  bcprov-jdk18on<br>  bcutil-jdk18on<br>  bcpkix-jdk18on<br>  bctls-jdk18on | org.bouncycastle 1.74 | JWT Creator, JWT Verifier, JWT Client, CA |
 | Json Library                                                                                  | org.json              | 20230618                                  | JWT Creator, JWT Verifier |
 | Strongswan                                                                                    | strongswan 6.0.0beta5 | StrongSwan Gateways                       |
@@ -62,8 +63,9 @@ We quickly summarize the final state of the prototype here and refer to further 
 * [TLS](docs/RESULTS_TLS.md) (preparation):
   * Certificates are hybrid & backwards-compatible but verification is only classical
     * Quantum-Attackers could impersonate servers by omitting quantum-safe extension
-  * Key exchange and certificate verification is classical
-    * Harvest-now-decrypt-later remains possible until client upgrades to quantum-safe TLS
+  * Key exchange is hybrid (TLS 1.3, X25519MLKEM768) between jwt-client and jwt-creator on Java 27 or later
+    * Older or classical-only peers still connect with classical key exchange
+  * Certificate verification is classical
 * [Application-Layer / JWT](docs/RESULTS_JWT.md) (best case):
   * Certificates are hybrid but not backwards-compatible
     * Secure against Quantum-Attackers
@@ -95,6 +97,7 @@ The analysis software will fetch the snapshots as the latest commits on each bra
 ## Installation
 
 We provide a containerized setup. To run it, only Java with Maven, Docker & Docker Compose should be needed.
+The jwt-client and jwt-creator containers run Java 27, whose TLS stack offers the hybrid key exchange; the jar files can still be built with Java 17. Running the tests with `mvn -B package` needs Java 27, because one test checks that hybrid key exchange is negotiated.
 See [Docker Desktop](https://docs.docker.com/desktop/) for installation instructions.
 
 ## Usage

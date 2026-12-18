@@ -114,8 +114,9 @@ class HybridTlsKeyExchangeTest {
     void jwtClientAndJwtCreatorNegotiateHybridKeyExchange() throws Exception {
         Handshake h = exchange(JWTCreatorApp.createServerSslContext(leafCert, leafKeys.getPrivate(), caCert),
                 InteractionHandler.tlsSocketFactory(caCert));
-        assertEquals("TLSv1.3", h.protocol(), h.toString());
-        assertEquals(X25519MLKEM768, h.group(), h.toString());
+        String runtime = "hybrid key exchange needs Java 27 or later, running " + Runtime.version() + ": " + h;
+        assertEquals("TLSv1.3", h.protocol(), runtime);
+        assertEquals(X25519MLKEM768, h.group(), runtime);
         assertFalse(h.helloRetry(), "expected no HelloRetryRequest: " + h);
         // ML-KEM-768 encapsulation key (1184) + X25519 (32); ciphertext (1088) + X25519 (32)
         assertEquals(1216, h.clientShares().get(X25519MLKEM768), h.toString());
